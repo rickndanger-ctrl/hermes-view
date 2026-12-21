@@ -23,7 +23,7 @@ struct ProjectReport:View {
                 if !m.milestones.isEmpty {
                     Rule()
                     HStack{
-                        Text("PROJECT STATUS").font(.mono(10,.semibold)).foregroundStyle(Color.sub)
+                        SectionLabel("PROJECT STATUS")
                         Spacer()
                         Text("STATUS.md").font(.mono(10)).foregroundStyle(Color.quiet)
                     }
@@ -37,26 +37,26 @@ struct ProjectReport:View {
                 if let edit=m.sourceEdit {
                     Rule()
                     HStack {
-                        Text("LATEST CODE CHANGE").font(.mono(10,.semibold)).foregroundStyle(Color.sub)
+                        SectionLabel("LATEST CODE CHANGE")
                         Spacer()
                         Text(edit.path+"  L\(edit.line)").font(.mono(10)).foregroundStyle(Color.amber)
                     }
-                    Text(verbatim:edit.code).font(.mono(10.5)).foregroundStyle(Color(hex:0xA7E4CE))
+                    Text(verbatim:edit.code).font(.mono(10.5)).foregroundStyle(Color.code)
                         .padding(9).frame(maxWidth:.infinity,alignment:.leading)
-                        .background(Color(hex:0x0E1117),in:RoundedRectangle(cornerRadius:5))
+                        .background(Color.well,in:RoundedRectangle(cornerRadius:5))
                         .textSelection(.enabled).lineLimit(6)
                 }
                 if !m.recent.isEmpty {
                     Rule()
                     HStack {
-                        Text("LIVE HERMES TERMINAL").font(.mono(10,.semibold)).foregroundStyle(Color.sub)
+                        SectionLabel("LIVE HERMES TERMINAL")
                         Spacer()
                         Text("\(m.recent.count) events").font(.mono(10)).foregroundStyle(Color.quiet)
                     }
                     ForEach(Array(m.recent.prefix(12).enumerated()),id:\.offset) { _,ev in
                         HStack(alignment:.firstTextBaseline,spacing:8) {
                             Image(systemName:ev.bad ? "xmark.circle.fill":(ev.label=="Terminal" ? "terminal":(ev.label=="Write" || ev.label=="Edit" ? "pencil":"bubble.left")))
-                                .foregroundStyle(ev.bad ? Color.red:(ev.label=="Terminal" ? Color.amber:Color.green)).frame(width:14)
+                                .foregroundStyle(ev.bad ? Color.coral:(ev.label=="Terminal" ? Color.amber:Color.green)).frame(width:14)
                             Text(ev.label).font(.mono(10,.semibold)).foregroundStyle(Color.sub).frame(width:58,alignment:.leading)
                             Text(ev.detail).font(.mono(10.5)).foregroundStyle(Color.label).lineLimit(2).truncationMode(.tail)
                             Spacer(minLength:0)
@@ -66,7 +66,7 @@ struct ProjectReport:View {
                 }
                 Rule()
                 HStack {
-                    Text("RECENT FILES").font(.mono(10,.semibold)).foregroundStyle(Color.sub)
+                    SectionLabel("RECENT FILES")
                     Spacer()
                     Text(m.worldPending ? "Waiting for valid world code":(m.world != nil ? "\(m.world?.parts.count ?? 0) meshes":(m.media.isEmpty ? "Waiting for visual output":"\(m.media.count) visual outputs"))).foregroundStyle(Color.quiet).font(.system(size:11))
                 }
@@ -81,6 +81,6 @@ struct ProjectReport:View {
                     }.font(.mono(11))
                 }
             }.padding(.horizontal,18).padding(.vertical,16)
-        }.background(Color(hex:0x14171C))
+        }.background(Color.shell)
     }
 }

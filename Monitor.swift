@@ -131,6 +131,10 @@ import ImageIO
     @Published var showProjects=false
     @Published var savedProjects:[SavedProject]=ProjectStore.load()
     @Published var copiedProjectID=""
+    @Published var thumbRev=0
+    @Published var commandMode=CommandMode(rawValue:UserDefaults.standard.string(forKey:"commandMode") ?? "") ?? .start {
+        didSet{UserDefaults.standard.set(commandMode.rawValue,forKey:"commandMode")}
+    }
     @Published var world:WorldFrame?
     @Published var sourceEdit:SourceEdit?
     @Published var previousWorlds=[WorldFrame]()
@@ -191,13 +195,14 @@ import ImageIO
         signal(SIGPIPE,SIG_IGN)
         terminal.win=w;w.level=pinned ? .floating:.normal
         guard timer==nil else{return}
-        w.isMovableByWindowBackground=true;w.backgroundColor=NSColor(hex:0x101014)
+        w.isMovableByWindowBackground=true;w.backgroundColor=NSColor(hex:0x11100D)
         w.titleVisibility = .hidden
         w.collectionBehavior.insert(.fullScreenAuxiliary)
         w.collectionBehavior.insert(.moveToActiveSpace)
         try? FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         timer=Timer.scheduledTimer(withTimeInterval:0.32,repeats:true){[weak self] _ in Task{@MainActor in self?.tick()}}
         let args=CommandLine.arguments
+        if args.contains("--projects") {showProjects=true}
         if args.contains("--remote") && !ObserverFiles.remoteHost.isEmpty {mini=true;flavor="hermes"}
         if let i=args.firstIndex(of:"--watch"),i+1<args.count {attach(id:args[i+1])}
         else if let i=args.firstIndex(of:"--folder"),i+1<args.count {attach(path:args[i+1])}
@@ -227,7 +232,7 @@ import ImageIO
         rev+=1; toy=false;watching=false;busy=false;current=nil;screen=nil;files=[];live=nil;warning="";choices=[];threadID="";folder="";marker="";activity="";following=true;requested="";versions=[];thumbs=[:];wanted=[];tried=[]
         terminal.detach()
     }
-    func launchTerminal(remote:Bool?=nil,profile:String?=nil){
+    func launchTerminal(remote:Bool?=nil,profile:String?=nil,dir:String?=nil,resume:Bool=false){
         let old=(mini,flavor,rev)
         if let remote {mini=remote}
         if let profile {flavor=profile}
@@ -243,7 +248,8 @@ import ImageIO
         export TMPDIR="$d/" PATH="/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:$PATH"
         trap 'rmdir "$d" 2>/dev/null || true' EXIT
         """
-        let entry = (flavor == "hermes" || flavor.isEmpty) ? "hermes" : "hermes --profile '\(flavor)'"
+        var entry = (flavor == "hermes" || flavor.isEmpty) ? "hermes" : "hermes --profile '\(flavor)'"
+        if let dir,!dir.isEmpty {entry += " --in "+shellQuote(dir)+(resume ? " --resume latest":"")}
         let runBody = cmd + "\n\(entry)\n"
         let host = ObserverFiles.remoteHost
         if mini && host.isEmpty { warning="Configure a remote SSH host first."; return }
@@ -398,7 +404,7 @@ import ImageIO
             if ready != (r.ready ?? false) {ready=r.ready ?? false}
             if current != s {
                 current=s
-                rememberProject(path:s.root,name:s.name,engine:engine,remote:mini)
+                rememberProject(path:s.root,name:s.name,engine:engine,remote:mini,profile:folder.isEmpty && !toy ? flavor:"",model:s.model)
             }
             if recent != (r.events ?? []) {recent=r.events ?? []}
             if let e=r.events?.first,activity != e.label+" · "+e.detail {activity=e.label+" · "+e.detail}
@@ -467,6 +473,7 @@ import ImageIO
             if f.kind=="Image" && thumbs[f.id]==nil {thumbs[f.id]=Self.makeThumbnail(url)}
             if !following {requestedID=f.id}
             live=next;screen=next;trim()
+            if let t=thumbs[f.id] {saveProjectThumb(t)}
         }
     }
     func open(_ f:Output){

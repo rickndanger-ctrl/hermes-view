@@ -74,7 +74,7 @@ struct WorldPanel:View {
                 }
             }label:{Image(systemName:"clock.arrow.circlepath").frame(width:20)}
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(m.previousWorlds.isEmpty).help("Earlier world saves")
-        }.padding(.horizontal,11).frame(height:32).foregroundStyle(Color.label).background(Color(hex:0x1D2128))
+        }.padding(.horizontal,11).frame(height:32).foregroundStyle(Color.label).background(Color.bar)
     }
     @ViewBuilder private var timeline:some View {
         HStack(spacing:6){
@@ -102,7 +102,7 @@ struct WorldPanel:View {
             else {Text(m.finished || m.disconnected ? "LAST BUILD":"3D  /  LIVE");Text("\(maximum) meshes").foregroundStyle(Color.sub)}
         }.font(.mono(10,.medium)).lineLimit(1)
             .foregroundStyle(m.worldPending || history != nil ? Color.amber:Color.label)
-            .padding(.horizontal,9).padding(.vertical,5).background(Color(hex:0x10151C).opacity(0.86),in:RoundedRectangle(cornerRadius:5))
+            .padding(.horizontal,9).padding(.vertical,5).background(Color.well.opacity(0.86),in:RoundedRectangle(cornerRadius:5))
             .padding(10).allowsHitTesting(false)
     }
     @ViewBuilder private func code(_ v:WorldFrame)->some View {
@@ -121,8 +121,8 @@ struct WorldPanel:View {
                 else if isSave {Text("Latest source").lineLimit(1)}
                 Button{selection=nil;showCode=false}label:{Image(systemName:"xmark")}.buttonStyle(.plain).help("Close source")
             }.font(.system(size:11)).foregroundStyle(Color.sub)
-            Text(verbatim:snippet).font(.mono(11)).foregroundStyle(Color(hex:0xA7E4CE)).textSelection(.enabled).lineLimit(showCode && p==nil ? 5:2).help(snippet)
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,13).padding(.vertical,8).background(Color(hex:0x11151C))
+            Text(verbatim:snippet).font(.mono(11)).foregroundStyle(Color.code).textSelection(.enabled).lineLimit(showCode && p==nil ? 5:2).help(snippet)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,13).padding(.vertical,8).background(Color.well)
     }
     var body:some View {
         VStack(spacing:0){

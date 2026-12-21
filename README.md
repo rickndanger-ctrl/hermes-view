@@ -14,7 +14,12 @@ Open your Hermes terminal as usual — Hermes View follows your active session a
   - Instant SceneKit 3D reconstruction from Unreal Python world-builder scripts (`import unreal` + `StaticMeshActor` / `PointLight` / `Material`) with zero GPU overhead while your agent codes.
   - Optional detached offscreen UE5 Metal snapshots (`ue_snap.py`) into `Saved/Screenshots/` — change-gated with a 45-minute cooldown (configurable in `config.json` or the `…` menu) so it never fights local LLMs for GPU/RAM.
   - Automatically picks up `Saved/AutoScreenshot.png` and `Saved/Screenshots/*.png`.
-- **Projects Tab (`⌘P`) & One-Click Terminal Sync:** Automatically remembers every project Hermes touches (surviving session compactions). Click any project in the **Projects** tab to copy its `cd "<path>"` command straight to your clipboard and sync Hermes View — paste into Terminal and both stay locked in sync.
+- **Projects Tab (`⌘P`):** Every folder Hermes works in is saved on its own (and survives session compaction), with a thumbnail of its latest preview. Click a project to copy a ready-to-paste command, in one of three forms:
+  - **Start** — `hermes --in <folder>` starts Hermes in the project.
+  - **Resume** — `hermes --in <folder> --resume latest` reopens the project's most recent session.
+  - **In chat** — a line you can paste into a Hermes session that is already running.
+
+  Hover a row to start Hermes there in a new Terminal window, watch the folder without a session, or pin it to the top. Filter by name, path or engine; add folders with **Add** or by dropping them on the window.
 - **Optional Remote SSH Mirroring:** Configure any SSH host alias from `~/.ssh/config` via **… → Configure Remote SSH Host…** (or `HERMES_VIEW_REMOTE_HOST`) to mirror remote Hermes sessions over your existing SSH connection.
 
 ## Requirements

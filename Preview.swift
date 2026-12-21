@@ -4,10 +4,6 @@ import WebKit
 import AVKit
 import UniformTypeIdentifiers
 
-extension Color {
-    init(hex:Int){self.init(nsColor:NSColor(hex:hex))}
-    static let ink=Color(hex:0x101014), panel=Color(hex:0x1a1a2e), line=Color.white.opacity(0.095), aqua=Color(hex:0xFFBF00), lilac=Color(hex:0xFFD700), muted=Color(hex:0xB3AC9D), coral=Color(hex:0xFFA184)
-}
 final class LocalSite:NSObject,WKURLSchemeHandler,WKNavigationDelegate,WKScriptMessageHandler {
     let interaction=PreviewInteraction()
     var files:[String:Data]=[:]
@@ -122,7 +118,7 @@ struct OutputView:View {
     @State private var message=""
     var body:some View {
         ZStack(alignment:.bottom) {
-            Color(hex:0x101014)
+            Color.ink
             switch display.output.kind {
             case "Canvas":
                 if let bytes=display.bundle[display.output.name] {CanvasView(source:bytes,simple:display.output.name=="simple_fidget.py")}

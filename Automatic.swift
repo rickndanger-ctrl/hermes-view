@@ -95,7 +95,7 @@ enum ObserverFiles {
         if !watching {return automatic && helperReady ? "Watching for Hermes":"Manual connection"}
         if finished {return "Terminal closed · preview retained"}
         if disconnected {return "Connection interrupted"}
-        if !folder.isEmpty {return "Watching "+rootURL.lastPathComponent}
+        if !folder.isEmpty {return current==nil ? "Opening folder":"Watching "+rootURL.lastPathComponent}
         if toy {return "Interactive canvas"}
         if !following,let v=screen {return "Reviewing "+v.output.name}
         if let c=changes.first,c.time > (recent.first?.time ?? .zero),c.time >= (current?.start ?? 0),c.time >= (screen?.output.time ?? 0) {
