@@ -1,0 +1,203 @@
+"""Per-user macOS companion. Read terminal owners and session metadata only.
+No prompts, tool output, secrets, or terminal contents are read by this helper.
+"""
+import json, os, pathlib, re, select, signal, sqlite3, subprocess, sys, time
+from urllib.parse import quote
+
+Path = pathlib.Path
+HOME = Path.home()
+BASE = HOME/'Library/Application Support/Hermes View'
+APP = HOME/'Applications/Hermes View.app'
+STATE = BASE/'watch.json'
+CONFIG = BASE/'config.json'
+PROFILES = {
+    'hermes': HOME/'.hermes',
+}
+def remote_host():
+    env = os.environ.get('HERMES_VIEW_REMOTE_HOST', '').strip()
+    if env: return env
+    cfg = read(CONFIG, {})
+    return str(cfg.get('remoteHost') or '').strip() if isinstance(cfg, dict) else ''
+ID = re.compile(r'[A-Za-z0-9_.:-]{1,180}')
+def read(path,default):
+    try:return json.loads(path.read_text())
+    except (OSError,ValueError):return default
+
+def stamp(f):
+    try:
+        st=f.stat()
+        return st.st_mtime_ns,st.st_size,st.st_ino
+    except OSError:return None
+
+def owners(path):
+    reg=read(path/'runtime/active_sessions.json',{})
+    entries=reg.get('entries',[]) if isinstance(reg,dict) else reg
+    result=[]
+    for entry in entries or []:
+        try:
+            if entry['surface'] not in ('cli','tui','terminal'):continue
+            pid=int(entry['pid'])
+            if pid<=1:continue
+            os.kill(pid,0)
+            result.append((entry['session_id'],float(entry['started_at'])))
+        except (OSError,ValueError,KeyError,TypeError):pass
+    return result
+
+def discover(profile,root):
+    db=root/'state.db'
+    if not db.exists():return []
+    live=owners(root)
+    uri='file:'+quote(str(db))+'?mode=ro'
+    if not Path(str(db)+'-wal').exists() and not Path(str(db)+'-shm').exists():uri+='&immutable=1'
+    c=sqlite3.connect(uri,uri=True,timeout=0.15)
+    try:
+        rows=c.execute("""SELECT id,source,created_source,started_at,coalesce(last_activity_at,started_at)
+             FROM sessions WHERE ended_at IS NULL AND hidden=0 AND archived=0
+             AND (source IN ('cli','tui') OR (source='local' AND created_source IN ('cli','tui')))
+             ORDER BY started_at DESC LIMIT 24""").fetchall()
+    finally:c.close()
+    now=time.time()
+    found=[]
+    for sid,source,created,started,updated in rows:
+        if not ID.fullmatch(sid):continue
+        direct=[t for key,t in live if key==sid]
+        # The classic CLI lease may have a different ID than its canonical
+        # conversation. /new replaces the row without replacing that lease.
+        valid=bool(direct) or (live and max(updated,started)>=min(x[1] for x in live)-90)
+        if not valid and (source=='tui' or created=='tui'):
+            # The current native TUI uses no CLI lease and sets ended_at on exit.
+            valid=now-max(updated,started)<86400
+        if not valid:continue
+        found.append(dict(id=sid,profile=profile,started=max([started]+direct),changed=max(updated,started),remote=False))
+    return found
+
+PROFILE_SLUG = re.compile(r'[A-Za-z0-9._-]{1,64}')
+def all_profiles():
+    items = dict(PROFILES)
+    seen = {p.resolve() for p in items.values() if p.exists()}
+    pdir = HOME/'.hermes/profiles'
+    if pdir.is_dir():
+        for d in sorted(pdir.iterdir()):
+            if not d.is_dir() or d.is_symlink() or not PROFILE_SLUG.fullmatch(d.name): continue
+            if d.resolve() in seen: continue
+            if (d/'state.db').exists():
+                items[d.name] = d
+    return items
+
+class Scanner:
+    def __init__(self):
+        self.cache={}
+    def tick(self):
+        allrows=[]
+        for profile,p in all_profiles().items():
+            if not p.is_dir():continue
+            db=p/'state.db'
+            sig=(stamp(db),stamp(p/'state.db-wal'),stamp(p/'runtime/active_sessions.json'))
+            previous=self.cache.get(profile)
+            if not previous or sig!=previous[0] or time.monotonic()-previous[1]>6:
+                try:self.cache[profile]=(sig,time.monotonic(),discover(profile,p))
+                except (sqlite3.Error,OSError,ValueError,TypeError):pass
+            result=self.cache.get(profile)
+            if result and time.monotonic()-result[1]<18:allrows+=result[2]
+        return allrows
+
+def relay():
+    # Reuse the mini's local observer. The reader exits on pipe closure.
+    while True:
+        try:
+            data=read(STATE,{})
+            rows=data.get('local',[]) if time.time()-data.get('at',0)<20 else []
+            print(json.dumps([r for r in rows if r.get('profile')!='local' and PROFILE_SLUG.fullmatch(str(r.get('profile','')))],separators=(',',':')),flush=True)
+            if select.select([sys.stdin],[],[],1.3)[0] and not os.read(0,1):return
+        except (OSError,BrokenPipeError):return
+
+class Mirror:
+    def __init__(self):
+        self.p=None;self.rows=[];self.last=0;self.retry=0;self.buffer=b'';self.delay=3
+    def close(self):
+        if self.p:
+            try:
+                self.p.stdin.close()
+                self.p.terminate()
+                self.p.wait(timeout=1.5)
+            except (OSError,subprocess.TimeoutExpired):
+                try:self.p.kill()
+                except OSError:pass
+        self.p=None;self.buffer=b''
+    def tick(self,enabled):
+        now=time.monotonic()
+        host = remote_host()
+        if not enabled or not host:
+            self.close();self.rows=[];self.last=0
+            return [],'off'
+        if not self.p and now>=self.retry:
+            self.p=subprocess.Popen(['/usr/bin/ssh','-T','-oBatchMode=yes','-oStrictHostKeyChecking=yes',
+                '-oClearAllForwardings=yes','-oForwardAgent=no','-oConnectTimeout=5',
+                '-oServerAliveInterval=9','-oServerAliveCountMax=2',host,
+                'exec /usr/bin/python3 -I -B -u "$HOME/Applications/Hermes View.app/Contents/Resources/companion.py" --relay'],
+                stdout=subprocess.PIPE,stdin=subprocess.PIPE,stderr=subprocess.DEVNULL)
+            self.since=now
+        if self.p:
+            if select.select([self.p.stdout],[],[],0)[0]:
+                self.buffer+=os.read(self.p.stdout.fileno(),65536)
+                while b'\n' in self.buffer:
+                    line,self.buffer=self.buffer.split(b'\n',1)
+                    try:
+                        parsed=json.loads(line)
+                        self.rows=[dict(id=r['id'],profile=r['profile'],started=float(r['started']),changed=float(r['changed']),remote=True)
+                             for r in parsed if r.get('profile')!='local' and PROFILE_SLUG.fullmatch(str(r.get('profile',''))) and ID.fullmatch(r['id'])]
+                        self.last=now;self.delay=3
+                    except (ValueError,KeyError,TypeError):pass
+            if self.p.poll()!=None or now-max(self.last,self.since)>18 or len(self.buffer)>65536:
+                self.close();self.retry=now+self.delay;self.delay=min(45,self.delay*2)
+        if self.last and now-self.last<7:return self.rows,'online'
+        return [],'retrying'
+
+def save(data):
+    temp=STATE.with_suffix('.new')
+    temp.write_text(json.dumps(data,separators=(',',':')))
+    temp.replace(STATE)
+
+def key(row):return (row['remote'],row['profile'],row['id'])
+def choose(rows,prior,keys):
+    if not rows:return None
+    fresh=[r for r in rows if key(r) not in keys]
+    newest=max(rows,key=lambda r:(r['started'],r['changed']))
+    if fresh and (not prior or newest['started']>=prior['started']):return newest
+    return next((r for r in rows if prior and key(r)==key(prior)),newest)
+
+def main():
+    os.umask(0o077)
+    BASE.mkdir(exist_ok=True,parents=True,mode=0o700)
+    sc=Scanner();mirror=Mirror();prev=None;previousKeys=set();missing=None;lastSave=0;lastContents=None
+    signal.signal(signal.SIGTERM,lambda *_:sys.exit(0))
+    try:
+        while True:
+            paused=(BASE/'paused').exists()
+            local=[] if paused else sc.tick()
+            remote,network=mirror.tick(not paused and bool(remote_host()) and not (BASE/'local-only').exists())
+            rows=local+remote
+            target=choose(rows,prev,previousKeys)
+            now=time.monotonic()
+            if prev and not paused and not any(key(r)==key(prev) for r in rows):
+                if missing is None:missing=now
+                grace=35 if prev['remote'] and network=='retrying' else 3
+                if now-missing<grace and (not target or target['started']<=prev['started']):target=prev
+            else:missing=None
+            contents=dict(target=target,local=local,remote=remote,network=network,paused=paused)
+            if contents!=lastContents or now-lastSave>6:
+                save(dict(contents,at=time.time()))
+                lastSave=now;lastContents=contents
+            if target and (not prev or key(target)!=key(prev)) and not paused:
+                # One launch per new session. A deliberate close stays closed.
+                subprocess.run(['/usr/bin/open','-g',str(APP)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+            if not target or (prev and target and key(target)!=key(prev)):missing=None
+            prev=target
+            previousKeys={key(r) for r in rows}
+            time.sleep(1 if not paused else 3)
+    finally:mirror.close()
+
+if __name__=='__main__':
+    if '--relay' in sys.argv:relay()
+    elif '--check' in sys.argv:print([(r['profile'],r['id'][:14]) for r in Scanner().tick()])
+    else:main()
