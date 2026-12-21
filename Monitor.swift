@@ -272,11 +272,20 @@ import ImageIO
         trap 'rmdir "$d" 2>/dev/null || true' EXIT
         """
         var entry = (flavor == "hermes" || flavor.isEmpty) ? "hermes" : "hermes --profile '\(flavor)'"
-        if let dir,!dir.isEmpty {entry += " --in "+shellQuote(dir)+(resume ? " --resume latest":"")}
+        var tail = ""
+        if let dir,!dir.isEmpty {tail = " --in "+shellQuote(dir)+(resume ? " --resume latest":"")}
+        entry += tail
+        // A profile kept outside ~/.hermes is started through its own data folder (looked up on the machine that runs it).
+        let named = !(flavor == "hermes" || flavor.isEmpty) && flavor.range(of:"^[A-Za-z0-9._-]{1,64}$",options:.regularExpression) != nil
+        let lookup = named ? """
+        HV_HOME=$(/usr/bin/python3 -I -c 'import json,os,sys;print(json.load(open(os.path.expanduser("~/Library/Application Support/Hermes View/homes.json"))).get(sys.argv[1],""))' \(flavor) 2>/dev/null)
+        if [ -n "$HV_HOME" ] && [ ! -d "$HOME/.hermes/profiles/\(flavor)" ]; then HV_CMD="HERMES_HOME=$(printf %q "$HV_HOME") hermes"\(shellQuote(tail)); fi
+        """ : ""
         // Run inside tmux (or the built-in screen) so phone access can attach to the same terminal.
         let name="hv-"+String(t.prefix(7))
         let wrapped="""
         HV_CMD=\(shellQuote(entry))
+        \(lookup)
         HV_CONF="$HOME/Applications/Hermes View.app/Contents/Resources/tmux.conf"
         if command -v tmux >/dev/null 2>&1; then
           hv_conf=(); [ -f "$HV_CONF" ] && hv_conf=(-f "$HV_CONF")

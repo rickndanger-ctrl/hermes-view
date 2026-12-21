@@ -1,5 +1,7 @@
 """Per-user macOS companion. Read terminal owners and session metadata only.
 No prompts, tool output, secrets, or terminal contents are read by this helper.
+From a running Hermes process it reads one thing: where that Hermes keeps its data
+(its HERMES_HOME), so sessions kept outside ~/.hermes are found too.
 """
 import json, os, pathlib, re, select, signal, sqlite3, subprocess, sys, time
 from urllib.parse import quote
@@ -84,12 +86,65 @@ def all_profiles():
                 items[d.name] = d
     return items
 
+HOMES = BASE/'homes.json'
+HOME_ENV = re.compile(r'(?:^|\s)HERMES_HOME=(/.*?)(?=\s[A-Za-z_][A-Za-z0-9_]*=|$)', re.M)
+def usable_home(path):
+    """A Hermes data folder of this user that the standard places do not already cover."""
+    try:
+        d=Path(path).resolve()
+        if not d.is_dir() or d.stat().st_uid!=os.getuid() or not (d/'state.db').exists(): return None
+        std=(HOME/'.hermes').resolve()
+        if d==std or d.parent==std/'profiles': return None
+        return d
+    except OSError: return None
+def home_name(d,taken):
+    name=d.name if d.name.lower() not in ('hermes','.hermes','default','home') else d.parent.name
+    name=re.sub(r'[^A-Za-z0-9._-]+','-',name).strip('-.')[:48] or 'hermes-home'
+    if name.lower() in taken or name.lower() in ('hermes','default','local'):
+        import hashlib
+        name=name[:40]+'-'+hashlib.sha1(str(d).encode()).hexdigest()[:4]
+    return name
+def extra_homes(scan=True):
+    """Hermes data folders outside ~/.hermes: remembered ones, ones named in config.json
+    ("hermesHomes"), and the HERMES_HOME of every Hermes this user is running now."""
+    known=read(HOMES,{})
+    known={k:v for k,v in known.items() if PROFILE_SLUG.fullmatch(str(k)) and usable_home(v)} if isinstance(known,dict) else {}
+    before=dict(known)
+    paths=[]
+    cfg=read(CONFIG,{})
+    if isinstance(cfg,dict) and isinstance(cfg.get('hermesHomes'),list):
+        paths+=[os.path.expanduser(str(x)) for x in cfg['hermesHomes'][:32]]
+    if scan:
+        try:
+            out=subprocess.run(['/bin/ps','-axEww','-o','command='],capture_output=True,text=True,errors='replace',timeout=6).stdout
+        except (OSError,subprocess.SubprocessError): out=''
+        for raw in set(HOME_ENV.findall(out)):
+            # The process list does not quote spaces: shorten word by word until a folder matches.
+            words=raw.split(' ')
+            while words and not usable_home(' '.join(words)): words.pop()
+            if words: paths.append(' '.join(words))
+    have={str(usable_home(v)) for v in known.values()}
+    standard={d.name.lower() for d in (HOME/'.hermes/profiles').iterdir()} if (HOME/'.hermes/profiles').is_dir() else set()
+    for path in paths:
+        d=usable_home(path)
+        if not d or str(d) in have: continue
+        known[home_name(d,standard|{k.lower() for k in known})]=str(d); have.add(str(d))
+    if known!=before:
+        try:
+            tmp=HOMES.with_suffix('.new'); tmp.write_text(json.dumps(known,indent=1)); tmp.replace(HOMES)
+        except OSError: pass
+    return {k:Path(v) for k,v in known.items()}
+
 class Scanner:
     def __init__(self):
-        self.cache={}
+        self.cache={};self.homes={};self.scanned=-99
     def tick(self):
         allrows=[]
-        for profile,p in all_profiles().items():
+        if time.monotonic()-self.scanned>8:
+            self.scanned=time.monotonic()
+            try:self.homes=extra_homes()
+            except (OSError,ValueError,TypeError):pass
+        for profile,p in {**self.homes,**all_profiles()}.items():
             if not p.is_dir():continue
             db=p/'state.db'
             sig=(stamp(db),stamp(p/'state.db-wal'),stamp(p/'runtime/active_sessions.json'))

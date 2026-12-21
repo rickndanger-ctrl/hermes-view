@@ -47,8 +47,14 @@ def status(sid, **fields):
 def alive(pid):
     try: os.kill(int(pid), 0); return True
     except (OSError, TypeError, ValueError): return False
+def other_homes():
+    """Hermes data folders outside ~/.hermes that the observer has found."""
+    data = read(BASE/'homes.json', {})
+    return {k: Path(v) for k, v in data.items() if SLUG.fullmatch(str(k)) and isinstance(v, str) and (Path(v)/'state.db').exists()} if isinstance(data, dict) else {}
 def profile_dir(profile):
-    return HOME/'.hermes' if profile in ('', 'hermes', 'default') else HOME/'.hermes/profiles'/profile
+    if profile in ('', 'hermes', 'default'): return HOME/'.hermes'
+    if (HOME/'.hermes/profiles'/profile).is_dir(): return HOME/'.hermes/profiles'/profile
+    return other_homes().get(profile, HOME/'.hermes/profiles'/profile)
 def bridge():
     spec = importlib.util.spec_from_file_location('hermes_view_bridge', HERE/'bridge.py')
     mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
@@ -135,7 +141,10 @@ def run_agent(sid, facts):
 def restart(prof, profile, sid, cwd, resend, flags):
     folder = Path(cwd) if cwd and Path(cwd).is_dir() else HOME
     q = lambda s: "'"+str(s).replace("'", "'\\''")+"'"
-    entry = 'hermes'+('' if profile in ('', 'hermes', 'default') else ' --profile '+q(profile))+' chat --resume '+q(sid)
+    if prof != HOME/'.hermes' and prof.parent != HOME/'.hermes/profiles':
+        entry = 'HERMES_HOME='+q(prof)+' hermes chat --resume '+q(sid)   # a Hermes home outside ~/.hermes
+    else:
+        entry = 'hermes'+('' if profile in ('', 'hermes', 'default') else ' --profile '+q(profile))+' chat --resume '+q(sid)
     if resend: entry += ' --query-file '+q(REC/(sid+'.prompt.txt'))
     entry += ''.join(' '+f for f in flags)
     script = REC/f'Resume {sid[:24]}.command'
@@ -253,6 +262,7 @@ def sweep():
     profiles = {'hermes': HOME/'.hermes'}
     if (HOME/'.hermes/profiles').is_dir():
         profiles.update({d.name: d for d in (HOME/'.hermes/profiles').iterdir() if d.is_dir() and SLUG.fullmatch(d.name)})
+    profiles = {**other_homes(), **profiles}
     B = bridge()
     for name, prof in profiles.items():
         if not (prof/'state.db').exists(): continue

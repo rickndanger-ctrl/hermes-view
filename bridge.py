@@ -478,13 +478,20 @@ def collect(root,paths,mini,since=0,manual=False):
     entries.sort(key=lambda x:(x['time'],x['path']))
     return entries[-1200:],mapping,sorted(changes,key=lambda x:-x['time'])[:40]
 
+def profile_home(flv):
+    """The data folder of a profile: ~/.hermes, one of its profiles, or a Hermes home the
+    observer found elsewhere (homes.json)."""
+    if flv and flv not in ('hermes','default') and re.fullmatch(r'[A-Za-z0-9._-]{1,64}',flv):
+        if (HOME/'.hermes/profiles'/flv).is_dir(): return HOME/'.hermes/profiles'/flv
+        other=_read_json(SUPPORT/'homes.json').get(flv)
+        if isinstance(other,str) and other.startswith('/') and (Path(other)/'state.db').exists(): return Path(other)
+    return HOME/'.hermes'
+
 _cache={}
 def main(req):
     mini=req['mini']
     flv=str(req.get('flavor') or 'hermes')
-    profile=HOME/'.hermes'
-    if flv and flv not in ('hermes','default') and re.fullmatch(r'[A-Za-z0-9._-]{1,64}',flv) and (HOME/'.hermes/profiles'/flv).is_dir():
-        profile=HOME/'.hermes/profiles'/flv
+    profile=profile_home(flv)
     dbfile=profile/'state.db'
     resp=dict(version='',files=[],events=[])
     manual=bool(req.get('folder'))

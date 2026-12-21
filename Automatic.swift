@@ -74,6 +74,11 @@ enum ObserverFiles {
                 }
             }
         }
+        // Hermes homes the observer found outside ~/.hermes.
+        let homes = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Hermes View/homes.json")
+        if let d = try? Data(contentsOf: homes), let m = try? JSONSerialization.jsonObject(with: d) as? [String:String] {
+            for k in m.keys.sorted() where !list.contains(k) { list.append(k) }
+        }
         return list
     }
 }
