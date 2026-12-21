@@ -46,6 +46,8 @@ struct Health:Decodable,Equatable {
     let idle:Int
     var auto,screen:Bool?
     var recovery:Recovery?
+    // The idle counter changes on every poll. Leaving it out of equality keeps the window from redrawing each time.
+    static func ==(a:Health,b:Health)->Bool {a.state==b.state && a.detail==b.detail && a.waiting==b.waiting && a.auto==b.auto && a.screen==b.screen && a.recovery==b.recovery}
     var ok:Bool {state=="ok"}
     var title:String {["server_down":"Model server down","crashed":"Hermes stopped","stalled":"Session stalled","looping":"Stuck in a loop"][state] ?? "Needs attention"}
 }

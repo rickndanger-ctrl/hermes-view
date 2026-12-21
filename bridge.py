@@ -553,6 +553,16 @@ def main(req):
             break
     resp.update(thread=item,events=events[:40],files=entries)
     game=next((mapping[x['path']] for x in reversed(entries) if x['kind']=='Godot'),None)
+    uproj=next((mapping[x['path']] for x in reversed(entries) if x['kind']=='Unreal'),None)
+    if game and uproj and root:
+        # A folder that holds both a Godot and an Unreal project used to show each world in
+        # turn. Follow the project whose files changed last.
+        def latest(project):
+            base=str(project.parent.relative_to(root))
+            prefix='' if base=='.' else base+'/'
+            return max([c['time'] for c in changes if c['path'].startswith(prefix)] or [project.stat().st_mtime])
+        if latest(uproj)>=latest(game): game=None
+        else: uproj=None
     if game and game.stat().st_size<512000:
         config=game.read_text(errors='replace')
         name=re.search(r'^config/name="([^"]{1,80})"',config,re.M)
@@ -568,7 +578,6 @@ def main(req):
         elif 'run/main_scene="uid://' in config:resp['ready']=True
     if not req.get('stream') and not req.get('launch') and root and game:
         update_world(root,game,req,resp)
-    uproj=next((mapping[x['path']] for x in reversed(entries) if x['kind']=='Unreal'),None)
     if uproj and not resp.get('engine'):
         resp['engine']='Unreal'
         resp['ready']=True
