@@ -160,6 +160,9 @@ def main():
         try:
             if read(STATE, {}).get('key') == key: STATE.unlink()
         except OSError: pass
+        for leftover in ('view.jpg', 'active'):
+            try: (DIR/leftover).unlink()
+            except OSError: pass
         os._exit(0)
     threading.Thread(target=watch, daemon=True).start()
     server.serve_forever()
