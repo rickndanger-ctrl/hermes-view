@@ -6,7 +6,9 @@ import AppKit
 import ScreenCaptureKit
 import WebKit
 
+nonisolated(unsafe) var job=[String:String]()
 func arg(_ key:String)->String? {
+    if let v=job[key] {return v.isEmpty ? nil:v}
     let a=CommandLine.arguments
     guard let i=a.firstIndex(of:key),i+1<a.count else {return nil}
     return a[i+1]
@@ -101,12 +103,34 @@ func save(_ data:Data?,_ name:String,in dir:URL){
     }
 }
 
+/// Stay in the background and serve capture requests from a file, so nothing is launched
+/// (and nothing flashes on screen) each time a picture is wanted. Leaves after ten quiet minutes.
+@MainActor func serve() async {
+    guard let requests=arg("--requests"),let alive=arg("--alive") else {return}
+    var last="",quiet=Date()
+    while Date().timeIntervalSince(quiet)<600 {
+        try? Data().write(to:URL(fileURLWithPath:alive))
+        if let d=try? Data(contentsOf:URL(fileURLWithPath:requests)),let r=try? JSONSerialization.jsonObject(with:d) as? [String:String],let id=r["id"],id != last {
+            last=id;quiet=Date()
+            job=r
+            await run()
+            job=[:]
+        }
+        try? await Task.sleep(nanoseconds:2_000_000_000)
+    }
+    try? FileManager.default.removeItem(atPath:alive)
+}
+
 @main struct CaptureMain {
     static func main(){
         let app=NSApplication.shared
         app.setActivationPolicy(.accessory)
-        DispatchQueue.main.asyncAfter(deadline:.now()+40){exit(2)}
-        Task{@MainActor in await run();exit(0)}
+        let daemon=CommandLine.arguments.contains("--daemon")
+        if !daemon {DispatchQueue.main.asyncAfter(deadline:.now()+40){exit(2)}}
+        Task{@MainActor in
+            if daemon {await serve()} else {await run()}
+            exit(0)
+        }
         app.run()
     }
 }

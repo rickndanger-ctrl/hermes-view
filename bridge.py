@@ -290,13 +290,23 @@ def maybe_capture(profile,sid,row,root,want_terminal):
                 with urllib.request.urlopen('http://127.0.0.1:%d/'%port,timeout=0.6) as r:
                     if 'html' in (r.headers.get('Content-Type') or ''): urls.append('http://127.0.0.1:%d/'%port)
             except Exception: pass
-    out=SUPPORT/'captures'/sid
-    args=['/usr/bin/open','-n','-g',str(HELPER),'--args','--out',str(out),'--status',str(SUPPORT/'capture-status.json')]
-    if kids: args+=['--pids',','.join(map(str,sorted(kids)[:200]))]
-    if urls: args+=['--urls',','.join(urls[:2])]
-    if want_terminal and term: args+=['--term-pid',str(term),'--tty',table[pid][1]]
-    if len(args)==10: return
-    subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+    # Without Screen Recording only web snapshots are possible; re-check the permission now and then.
+    allowed=_read_json(SUPPORT/'capture-status.json').get('screen')
+    if allowed is False and not urls and now-_capture_at.get('recheck',-9999)<600: return
+    if allowed is False: _capture_at['recheck']=now
+    if not (kids or urls or (want_terminal and term)): return
+    job={'id':'%s-%d'%(sid[-12:],int(time.time())),'--out':str(SUPPORT/'captures'/sid),'--status':str(SUPPORT/'capture-status.json'),
+         '--pids':','.join(map(str,sorted(kids)[:200])),'--urls':','.join(urls[:2]),
+         '--term-pid':str(term) if want_terminal and term else '','--tty':table[pid][1] if want_terminal and term else ''}
+    tmp=SUPPORT/'capture-request.json.new'; tmp.write_text(json.dumps(job)); tmp.replace(SUPPORT/'capture-request.json')
+    # One quiet background helper serves every request, so no app is launched per picture.
+    beat=SUPPORT/'capture-alive'
+    try: fresh=time.time()-beat.stat().st_mtime<8
+    except OSError: fresh=False
+    if not fresh and now-_capture_at.get('launched',-99)>20:
+        _capture_at['launched']=now
+        subprocess.Popen(['/usr/bin/open','-g','-j',str(HELPER),'--args','--daemon','--requests',str(SUPPORT/'capture-request.json'),'--alive',str(beat)],
+            stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
 def capture_entries(sid,entries,mapping):
     visual=any(x['kind'] in ('Web','Image','Video','Canvas','Godot','Unreal','Xcode','App') for x in entries)
     folder=SUPPORT/'captures'/sid
