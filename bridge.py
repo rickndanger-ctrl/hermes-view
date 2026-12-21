@@ -59,6 +59,24 @@ def _extract_thread_preview(text):
                     '<script type="module">import * as THREE from "./three.module.js"; window.THREE = THREE;\n'+body+'\n</script></head><body></body></html>')
     return None
 
+SESSION_ROOTS = HOME/'Library/Application Support/Hermes View/session-roots.json'
+def _load_session_roots():
+    try: return json.loads(SESSION_ROOTS.read_text()) if SESSION_ROOTS.exists() else {}
+    except (OSError, ValueError): return {}
+def _save_session_root(sid, root_path):
+    if not sid or not root_path: return
+    try:
+        data = _load_session_roots()
+        if data.get(sid) == str(root_path): return
+        data[sid] = str(root_path)
+        if len(data) > 64:
+            for k in list(data.keys())[:-64]: data.pop(k, None)
+        SESSION_ROOTS.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = SESSION_ROOTS.with_suffix('.new')
+        tmp.write_text(json.dumps(data, separators=(',', ':')))
+        tmp.replace(SESSION_ROOTS)
+    except OSError: pass
+
 def rows(db, sid, full):
     # Read bounded thread activity (tool calls, status summaries, and visual code blocks) with secret redaction.
     sql="""SELECT role, timestamp,tool_calls,tool_name,tool_call_id,finish_reason,
@@ -71,6 +89,34 @@ def rows(db, sid, full):
         sql="""SELECT role,timestamp,tool_calls,NULL,NULL,NULL,0,'' FROM messages
             WHERE session_id=? AND tool_calls is not null ORDER BY id DESC LIMIT 48"""
     return db.execute(sql,(sid,))
+
+def _recover_compacted_root(db, sid, cwd, top_containers):
+    """Recover last concrete project path from compacted (active=0) messages or saved cache."""
+    saved = _load_session_roots().get(sid)
+    if saved:
+        sp = Path(saved)
+        if sp.is_dir() and sp not in top_containers and inside(sp, HOME):
+            return sp
+    try:
+        for (tc,) in db.execute("SELECT tool_calls FROM messages WHERE session_id=? AND active=0 AND tool_calls is not null ORDER BY id DESC LIMIT 60", (sid,)):
+            try: calls = json.loads(tc)
+            except ValueError: continue
+            for c in reversed(calls or []):
+                if not isinstance(c, dict): continue
+                a = c.get('function', {}).get('arguments', {})
+                if isinstance(a, str):
+                    try: a = json.loads(a)
+                    except ValueError: a = {}
+                if not isinstance(a, dict): continue
+                for raw in (a.get('path'), a.get('workdir'), a.get('cwd')):
+                    p = pathof(raw, cwd)
+                    if p and p not in top_containers:
+                        cand = p if p.is_dir() else p.parent
+                        if cand not in top_containers and cand.is_dir():
+                            return cand
+    except sqlite3.Error:
+        pass
+    return None
 def inspect(db,r,mini,full):
     sid,src,model,start,ended,title,directory,n,latest,activity=r
     cwd=Path(directory or HOME)
@@ -147,7 +193,13 @@ def inspect(db,r,mini,full):
             if p.is_dir():
                 root = p; break
             root = p.parent; break
+    if not root or root in top_containers:
+        recovered = _recover_compacted_root(db, sid, cwd, top_containers)
+        if recovered:
+            root = recovered
     if root in top_containers and not (written or reads or hints): root=None
+    if root and root not in top_containers and root.is_dir():
+        _save_session_root(sid, root)
     label=root.name if root and root not in top_containers else (written[0].stem if written else '')
 
     label=label or ('Hermes '+src.upper())

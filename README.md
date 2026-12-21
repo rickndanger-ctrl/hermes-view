@@ -14,6 +14,7 @@ Open your Hermes terminal as usual — Hermes View follows your active session a
   - Instant SceneKit 3D reconstruction from Unreal Python world-builder scripts (`import unreal` + `StaticMeshActor` / `PointLight` / `Material`) with zero GPU overhead while your agent codes.
   - Optional detached offscreen UE5 Metal snapshots (`ue_snap.py`) into `Saved/Screenshots/` — change-gated with a 45-minute cooldown (configurable in `config.json` or the `…` menu) so it never fights local LLMs for GPU/RAM.
   - Automatically picks up `Saved/AutoScreenshot.png` and `Saved/Screenshots/*.png`.
+- **Projects Tab (`⌘P`) & One-Click Terminal Sync:** Automatically remembers every project Hermes touches (surviving session compactions). Click any project in the **Projects** tab to copy its `cd "<path>"` command straight to your clipboard and sync Hermes View — paste into Terminal and both stay locked in sync.
 - **Optional Remote SSH Mirroring:** Configure any SSH host alias from `~/.ssh/config` via **… → Configure Remote SSH Host…** (or `HERMES_VIEW_REMOTE_HOST`) to mirror remote Hermes sessions over your existing SSH connection.
 
 ## Requirements

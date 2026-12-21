@@ -15,6 +15,7 @@ import AppKit
                 Button("Follow active terminal"){m.resumeAutomatic()}.keyboardShortcut("j")
                 Button("Open output"){if m.showingWorld {m.expandWorld()}else if let f=m.screen?.output {m.open(f)}}.keyboardShortcut("o").disabled(m.screen==nil && !m.showingWorld)
                 Button("Watch folder…"){m.folderPanel()}.keyboardShortcut("o",modifiers:[.command,.shift])
+                Button("Projects"){m.showProjects.toggle()}.keyboardShortcut("p")
                 Button("Previous frame"){m.step(-1)}.keyboardShortcut(.leftArrow,modifiers:[.command])
                 Button("Next frame"){m.step(1)}.keyboardShortcut(.rightArrow,modifiers:[.command])
                 Button("Follow newest"){m.select(nil)}.keyboardShortcut("l")
@@ -74,7 +75,8 @@ struct Bezel:View {
             if !m.focusMode {ContextBar();Rule()}
             ZStack{
                 Color(hex:0x111318)
-                if m.showingWorld {WorldPanel().environmentObject(m)}
+                if m.showProjects {ProjectsView().environmentObject(m)}
+                else if m.showingWorld {WorldPanel().environmentObject(m)}
                 else if m.hasReport && (m.screen==nil || m.overview) {ProjectReport()}
                 else if let v=m.screen {
                     OutputView(display:v,thumbnail:{img in if m.screen?.uid==v.uid {m.thumbs[v.output.id]=img}},hold:{
@@ -98,7 +100,7 @@ struct Bezel:View {
                     Spacer()
                 }.foregroundStyle(Color.coral).padding(.vertical,6).padding(.horizontal,12).background(Color.coral.opacity(0.08))
             }
-            if !m.focusMode && !m.strip.isEmpty && !m.showingWorld {Rule();Filmstrip()}
+            if !m.focusMode && !m.strip.isEmpty && !m.showingWorld && !m.showProjects {Rule();Filmstrip()}
             Rule();Foot()
         }.font(.system(size:12)).foregroundStyle(Color.label).tint(.amber).background(Color.shell)
         .ignoresSafeArea(.container,edges:.top)
@@ -123,6 +125,13 @@ struct Header:View {
                 .background(Color.white.opacity(0.07),in:RoundedRectangle(cornerRadius:4))
                 .fixedSize()
             Spacer(minLength:3)
+            Button{m.showProjects.toggle()}label:{
+                HStack(spacing:4){
+                    Image(systemName:"folder.fill").font(.system(size:10))
+                    Text("Projects").font(.system(size:11,weight:.medium))
+                }.padding(.horizontal,7).frame(height:21).foregroundStyle(m.showProjects ? Color.amber:Color.sub)
+                    .background((m.showProjects ? Color.amber:Color.white).opacity(m.showProjects ? 0.12:0.06),in:RoundedRectangle(cornerRadius:5))
+            }.buttonStyle(.plain).help("Browse projects & copy path to Terminal (⌘P)")
             Button{m.setAuto(!m.automatic)}label:{
                 HStack(spacing:5){
                     Image(systemName:"bolt.fill").font(.system(size:10))

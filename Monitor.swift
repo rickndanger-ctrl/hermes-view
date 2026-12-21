@@ -128,6 +128,9 @@ import ImageIO
     @Published var testing=false
     @Published var testNote=""
     @Published var overview=false
+    @Published var showProjects=false
+    @Published var savedProjects:[SavedProject]=ProjectStore.load()
+    @Published var copiedProjectID=""
     @Published var world:WorldFrame?
     @Published var sourceEdit:SourceEdit?
     @Published var previousWorlds=[WorldFrame]()
@@ -393,7 +396,10 @@ import ImageIO
             if engine != (r.engine ?? "") {engine=r.engine ?? ""}
             if scene != (r.scene ?? "") {scene=r.scene ?? ""}
             if ready != (r.ready ?? false) {ready=r.ready ?? false}
-            if current != s {current=s}
+            if current != s {
+                current=s
+                rememberProject(path:s.root,name:s.name,engine:engine,remote:mini)
+            }
             if recent != (r.events ?? []) {recent=r.events ?? []}
             if let e=r.events?.first,activity != e.label+" · "+e.detail {activity=e.label+" · "+e.detail}
             let a=r.files ?? []
