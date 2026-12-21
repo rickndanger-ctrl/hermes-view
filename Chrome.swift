@@ -41,14 +41,21 @@ struct Bezel:View {
                     if !m.testing {Tool("xmark","Dismiss test status"){m.testNote=""}}
                 }.foregroundStyle(Color.sub).padding(.vertical,4).padding(.horizontal,13).background(Color.bar)
             }
-            if let h=m.health,!h.ok,m.watching,!m.finished {
+            if let h=m.health,m.watching,!m.finished,(!h.ok || (h.recovery.map{Date().timeIntervalSince1970-$0.at<600 && $0.phase != "healthy"} ?? false)) {
+                let rec=h.recovery,asked=Date().timeIntervalSince(m.repairAsked)<20
+                let good=h.ok && rec?.phase=="restarted"
+                let tint:Color=good ? .green:((rec?.working ?? false) || asked ? .amber:.coral)
                 HStack(spacing:8){
-                    Image(systemName:"stethoscope").font(.system(size:11,weight:.semibold))
-                    Text(h.title).font(.system(size:11,weight:.semibold))
-                    Text(h.detail).font(.system(size:11)).foregroundStyle(Color.label.opacity(0.85)).lineLimit(1)
+                    if (rec?.working ?? false) || asked {ProgressView().controlSize(.small).scaleEffect(0.7).frame(width:12,height:12)}
+                    else {Image(systemName:good ? "checkmark.circle.fill":"stethoscope").font(.system(size:11,weight:.semibold))}
+                    Text(asked && !(rec?.working ?? false) ? "Starting repair":(rec.map{$0.working || h.ok || $0.phase != "restarted" ? $0.title:h.title} ?? h.title)).font(.system(size:11,weight:.semibold))
+                    Text((rec?.detail.isEmpty ?? true) || (!h.ok && rec?.phase=="restarted") ? h.detail:rec!.detail).font(.system(size:11)).foregroundStyle(Color.label.opacity(0.85)).lineLimit(1)
                     Spacer(minLength:0)
-                }.foregroundStyle(Color.coral).padding(.vertical,6).padding(.horizontal,13).background(Color.coral.opacity(0.12))
-                    .help("Hermes View checks the session, the Hermes process and the local model server. It never sends anything to the model.")
+                    if !h.ok && !(rec?.working ?? false) && !asked {
+                        Button("Diagnose and restart"){m.control(recover:"run")}.buttonStyle(Pill(kind:.soft))
+                            .help("A repair agent fixes the model server or Hermes, then Hermes restarts on this session with the same prompt. The agent never messages the model.")
+                    }
+                }.foregroundStyle(tint).padding(.vertical,5).padding(.horizontal,13).background(tint.opacity(0.12))
             }
             if !m.warning.isEmpty {
                 HStack(spacing:8){
@@ -141,6 +148,8 @@ struct Header:View {
                 if !ObserverFiles.remoteHost.isEmpty {
                     Toggle("Monitor \(ObserverFiles.remoteHostLabel) over SSH",isOn:Binding(get:{m.mirror},set:{m.setRemote($0)}))
                 }
+                Toggle("Repair stalled sessions automatically",isOn:Binding(get:{m.autoRecover},set:{m.control(recover:$0 ? "auto-on":"auto-off")}))
+                if m.health?.screen==false {Button("Allow window capture\(m.mini ? " on "+ObserverFiles.remoteHostLabel:"")…"){m.control(capture:"request")}}
                 Toggle("Unreal auto-snapshots",isOn:Binding(get:{m.ueSnapEnabled},set:{m.setUESnap($0)}))
                 Toggle("Snap beside Terminal",isOn:Binding(get:{m.docked},set:{b in m.docked=b;if b {m.terminal.connect(new:false);m.terminal.follow()}}))
                 if m.watching {

@@ -22,6 +22,29 @@ Open your Hermes terminal as usual — Hermes View follows your active session a
   Hover a row to start Hermes there in a new Terminal window, watch the folder without a session, or pin it to the top. Filter by name, path or engine; add folders with **Add** or by dropping them on the window.
 - **Optional Remote SSH Mirroring:** Configure any SSH host alias from `~/.ssh/config` via **… → Configure Remote SSH Host…** (or `HERMES_VIEW_REMOTE_HOST`) to mirror remote Hermes sessions over your existing SSH connection.
 
+## Live capture
+
+When a session has saved nothing to look at yet, Hermes View still shows you something. Every 45 seconds, while you watch a live session, a small helper (`Hermes View Capture`) takes:
+
+- a picture of any window the session's own processes have opened (a game, an app, a simulator);
+- a snapshot of any local web page those processes serve;
+- a picture of the Terminal window Hermes runs in, when there is nothing else to show.
+
+Window and Terminal pictures need macOS Screen Recording permission for the helper. It never asks by itself: choose **Allow window capture…** in the **…** menu. Web snapshots work without it. Set `"captureEnabled": false` in `config.json` to turn capture off.
+
+## Stall detection and automatic repair
+
+The reader checks each watched session and flags it when Hermes has died, the local model server stops answering, the model has been silent for 10 minutes while its server sits idle, one command has run for over 30 minutes, or the same command has failed four times in a row.
+
+The observer on the machine that runs the session then repairs it (`recover.py`):
+
+1. A coding agent (`claude`, or `codex` if that is what is installed) gets the facts and a fixed brief: fix the machinery only. It is never given your prompt and is told never to message the model or touch the project.
+2. If Hermes picks the work back up by itself, nothing else happens. Otherwise Hermes is restarted on the same session and, if the model still owed a reply, your last prompt is sent again unchanged.
+
+Automatic repair handles a dead Hermes, a dead model server and a silent model. It waits 15 minutes between attempts and stops after three in six hours. The **Diagnose and restart** button on the banner runs it on demand, and **Repair stalled sessions automatically** in the **…** menu turns it off. The repair agent runs with full permissions on that machine, so leave it off on machines where you would not run an unattended agent. Reports are kept in `~/Library/Application Support/Hermes View/recovery/`.
+
+Build with `HV_SIGN_IDENTITY="<your signing identity>" ./build.sh` so macOS keeps the Screen Recording permission across rebuilds.
+
 ## Requirements
 
 - macOS 15+ (Apple Silicon)

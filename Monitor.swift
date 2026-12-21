@@ -35,9 +35,17 @@ struct Change:Decodable,Equatable {
     let time:Double
 }
 struct Milestone:Decodable,Equatable {let label,text:String}
+struct Recovery:Decodable,Equatable {
+    let phase,detail:String
+    let at:Double
+    var working:Bool {phase=="diagnosing" || phase=="restarting"}
+    var title:String {["diagnosing":"Repair agent is working","restarting":"Restarting Hermes","restarted":"Recovered","blocked":"Repair needs you","failed":"Restart failed","gave_up":"Repair needs you","healthy":"Checked"][phase] ?? "Repair"}
+}
 struct Health:Decodable,Equatable {
     let state,detail,waiting:String
     let idle:Int
+    var auto,screen:Bool?
+    var recovery:Recovery?
     var ok:Bool {state=="ok"}
     var title:String {["server_down":"Model server down","crashed":"Hermes stopped","stalled":"Session stalled","looping":"Stuck in a loop"][state] ?? "Needs attention"}
 }
@@ -70,6 +78,7 @@ struct Request:Encodable {
     var directIQ4=false
     var flavor="hermes",toy=false
     var tag="",stream="",oldRoot=""
+    var recover="",capture=""
     var thumbs=[String]()
 }
 enum Bridge {
@@ -130,6 +139,8 @@ import ImageIO
     @Published var changes=[Change]()
     @Published var milestones=[Milestone]()
     @Published var health:Health?
+    @Published var autoRecover=ObserverFiles.loadConfig().autoRecover ?? true
+    @Published var repairAsked=Date.distantPast
     @Published var engine=""
     @Published var scene=""
     @Published var ready=false
@@ -314,6 +325,17 @@ import ImageIO
             ueSnapEnabled=enabled
         } catch { warning="Could not save Unreal snapshot setting." }
     }
+    /// Ask the machine that hosts the session to repair it, switch automatic repair, or request window capture.
+    func control(recover:String="",capture:String=""){
+        var q=Request(mini:mini,metadataOnly:true,id:threadID,flavor:flavor)
+        q.recover=recover;q.capture=capture
+        if recover=="auto-on" || recover=="auto-off" {autoRecover=recover=="auto-on"}
+        if recover=="run" {repairAsked=Date()}
+        Task {
+            let r=await Task.detached(priority:.utility){try? Bridge.read(q)}.value
+            if r==nil || r?.error != nil {warning="Couldn’t reach \(mini ? ObserverFiles.remoteHostLabel:"the reader") for that."}
+        }
+    }
     func enterID(){
         let window=terminal.win
         window?.level = .normal
@@ -408,6 +430,7 @@ import ImageIO
             if changes != (r.changes ?? []) {changes=r.changes ?? []}
             if milestones != (r.milestones ?? []) {milestones=r.milestones ?? []}
             if health != r.health {health=r.health}
+            if let a=r.health?.auto,a != autoRecover {autoRecover=a}
             if engine != (r.engine ?? "") {engine=r.engine ?? ""}
             if scene != (r.scene ?? "") {scene=r.scene ?? ""}
             if ready != (r.ready ?? false) {ready=r.ready ?? false}

@@ -232,6 +232,81 @@ def active_ids(profile):
             if row.get('session_id'): result.append(row['session_id'])
         except (OSError,TypeError,KeyError,ValueError): continue
     return list(dict.fromkeys(result))
+SUPPORT=HOME/'Library/Application Support/Hermes View'
+HELPER=HOME/'Applications/Hermes View.app/Contents/Helpers/Hermes View Capture.app'
+def _read_json(path):
+    try:
+        data=json.loads(path.read_text())
+        return data if isinstance(data,dict) else {}
+    except (OSError,ValueError): return {}
+def _config(): return _read_json(SUPPORT/'config.json')
+def control(req):
+    # The only writes the reader makes: a repair request for the observer to pick up,
+    # the automatic-repair switch, and asking macOS for window capture permission.
+    sid=str(req.get('id') or ''); flv=str(req.get('flavor') or 'hermes'); what=str(req.get('recover') or '')
+    SUPPORT.mkdir(parents=True,exist_ok=True)
+    if what in ('auto-on','auto-off'):
+        cfg=_config(); cfg['autoRecover']=what=='auto-on'
+        tmp=SUPPORT/'config.json.new'; tmp.write_text(json.dumps(cfg,indent=2,sort_keys=True)); tmp.replace(SUPPORT/'config.json')
+    elif what=='run' and re.fullmatch(r'[A-Za-z0-9_.:-]{1,180}',sid) and re.fullmatch(r'[A-Za-z0-9._-]{1,64}',flv):
+        (SUPPORT/'recovery').mkdir(exist_ok=True)
+        (SUPPORT/'recovery'/(sid+'.request')).write_text(json.dumps(dict(sid=sid,profile=flv)))
+    if req.get('capture')=='request' and HELPER.is_dir():
+        subprocess.Popen(['/usr/bin/open','-n','-g',str(HELPER),'--args','--request','--status',str(SUPPORT/'capture-status.json')],
+            stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+# Live capture: pictures of what the session's own processes show on screen.
+_capture_at={}
+def maybe_capture(profile,sid,row,root,want_terminal):
+    if _config().get('captureEnabled') is False or not HELPER.is_dir(): return
+    now=time.monotonic()
+    if now-_capture_at.get(sid,-99)<45: return
+    _capture_at[sid]=now
+    pid,up=session_proc(profile,sid,row)
+    if not up: return
+    pid=int(pid)
+    table={}
+    for line in subprocess.run(['/bin/ps','-axo','pid=,ppid=,tty=,comm='],capture_output=True,text=True,timeout=5).stdout.splitlines():
+        parts=line.split(None,3)
+        if len(parts)==4 and parts[0].isdigit(): table[int(parts[0])]=(int(parts[1]),parts[2],parts[3])
+    kids={pid}
+    for _ in range(8): kids|={k for k,v in table.items() if v[0] in kids}
+    kids.discard(pid)
+    if root and root not in (HOME,DEV,GAMES,PROJECTS):
+        kids|={k for k,v in table.items() if v[2].startswith(str(root)+'/')}
+    term=None; cur=pid
+    for _ in range(12):
+        cur=table.get(cur,(0,'',''))[0]
+        if cur<2: break
+        if '.app/Contents/MacOS/' in table.get(cur,(0,'',''))[2]: term=cur; break
+    urls=[]
+    if kids:
+        try:
+            listing=subprocess.run(['/usr/sbin/lsof','-nP','-iTCP','-sTCP:LISTEN','-a','-p',','.join(map(str,sorted(kids)[:200]))],capture_output=True,text=True,timeout=5).stdout
+            ports=sorted({int(m) for m in re.findall(r':(\d{2,5}) \(LISTEN\)',listing)})[:6]
+        except (OSError,subprocess.SubprocessError): ports=[]
+        import urllib.request
+        for port in ports:
+            try:
+                with urllib.request.urlopen('http://127.0.0.1:%d/'%port,timeout=0.6) as r:
+                    if 'html' in (r.headers.get('Content-Type') or ''): urls.append('http://127.0.0.1:%d/'%port)
+            except Exception: pass
+    out=SUPPORT/'captures'/sid
+    args=['/usr/bin/open','-n','-g',str(HELPER),'--args','--out',str(out),'--status',str(SUPPORT/'capture-status.json')]
+    if kids: args+=['--pids',','.join(map(str,sorted(kids)[:200]))]
+    if urls: args+=['--urls',','.join(urls[:2])]
+    if want_terminal and term: args+=['--term-pid',str(term),'--tty',table[pid][1]]
+    if len(args)==10: return
+    subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+def capture_entries(sid,entries,mapping):
+    visual=any(x['kind'] in ('Web','Image','Video','Canvas','Godot','Unreal','Xcode','App') for x in entries)
+    folder=SUPPORT/'captures'/sid
+    if folder.is_dir() and not folder.is_symlink():
+        for p in sorted(folder.glob('*.png')):
+            if p.is_symlink() or (p.name=='terminal.png' and visual): continue
+            rel='Live capture/'+p.name
+            entries.append(dict(path=rel,kind='Image',version=sig(p),time=p.stat().st_mtime)); mapping[rel]=p
+        entries.sort(key=lambda x:(x['time'],x['path']))
+    return not visual
 # Read-only health check for the watched session. It never talks to the model or
 # to Hermes: it looks at the session database, the process table and, for a model
 # served on this machine, whether its port accepts a connection.
@@ -251,6 +326,39 @@ def _listening(ep):
     except OSError: ok=False
     _probe[ep]=(time.monotonic(),ok)
     return ok
+def session_proc(profile,sid,row):
+    # The CLI's process lease can carry a different ID from its conversation, so match
+    # by ID first and by start time second. Returns (pid, alive); alive is None when unknown.
+    def up(pid):
+        try: os.kill(int(pid),0); return True
+        except (OSError,TypeError,ValueError): return False
+    data=_read_json(profile/'runtime/active_sessions.json')
+    cli=[e for e in data.get('entries',[]) if isinstance(e,dict) and e.get('surface') in ('cli','tui','terminal')]
+    hit=next((e for e in cli if sid in (e.get('session_id'),(e.get('metadata') or {}).get('live_session_id'))),None)
+    if not hit and row:
+        active=max(float(row[8] or 0),float(row[9] or 0),float(row[3] or 0))
+        near=[e for e in cli if float(e.get('started_at') or 0)-90<=active and abs(float(e.get('started_at') or 0)-float(row[3] or 0))<=90]
+        older=[e for e in cli if float(e.get('started_at') or 0)-90<=float(row[3] or 0)]
+        hit=near[-1] if near else (older[0] if len(cli)==1 and older else None)
+    if hit: return hit.get('pid'),up(hit.get('pid'))
+    seen=_read_json(SUPPORT/'recovery'/(sid+'.seen'))
+    if seen.get('pid') and time.time()-float(seen.get('at') or 0)<3*3600: return seen['pid'],up(seen['pid'])
+    return None,None
+def _busy(port):
+    # A local server that is burning CPU is still generating, however long it takes.
+    hit=_probe.get(('busy',port))
+    if hit and time.monotonic()-hit[0]<20: return hit[1]
+    busy=False
+    try:
+        pids=subprocess.run(['/usr/sbin/lsof','-nP','-iTCP:%d'%port,'-sTCP:LISTEN','-t'],capture_output=True,text=True,timeout=4).stdout.split()
+        table=subprocess.run(['/bin/ps','-axo','pid=,ppid=,%cpu='],capture_output=True,text=True,timeout=4).stdout.splitlines()
+        rows=[r.split() for r in table]
+        group=set(pids)
+        for _ in range(4): group|={r[0] for r in rows if len(r)==3 and r[1] in group}
+        busy=sum(float(r[2]) for r in rows if len(r)==3 and r[0] in group)>=8.0
+    except (OSError,ValueError,subprocess.SubprocessError): pass
+    _probe[('busy',port)]=(time.monotonic(),busy)
+    return busy
 def health(db,profile,sid,row,events):
     if row[4] is not None: return dict(state='ok',detail='',idle=0,waiting='')
     now=time.time()
@@ -259,14 +367,7 @@ def health(db,profile,sid,row,events):
     waiting='model'
     if last:
         if last[0]=='assistant': waiting='tool' if last[1] else 'user'
-    alive=None
-    try:
-        data=json.loads((profile/'runtime/active_sessions.json').read_text())
-        for e in (data.get('entries',[]) if isinstance(data,dict) else data):
-            if sid in (e.get('session_id'),(e.get('metadata') or {}).get('live_session_id')):
-                try: os.kill(int(e['pid']),0); alive=True
-                except (OSError,TypeError,KeyError,ValueError): alive=False
-    except (OSError,ValueError,AttributeError): pass
+    alive=session_proc(profile,sid,row)[1]
     ep=_endpoint(profile)
     mins=lambda n:'%d min'%(n//60)
     state,detail='ok',''
@@ -274,7 +375,7 @@ def health(db,profile,sid,row,events):
         state,detail='server_down','The model server on port %d is not answering.'%ep[1]
     elif alive is False:
         state,detail='crashed','Hermes stopped without closing this session.'
-    elif waiting=='model' and idle>STALL_MODEL:
+    elif waiting=='model' and idle>STALL_MODEL and not (ep and _busy(ep[1])):
         state,detail='stalled','No reply from the model for '+mins(idle)+'.'
     elif waiting=='tool' and idle>STALL_TOOL:
         state,detail='stalled','One command has been running for '+mins(idle)+'.'
@@ -282,7 +383,15 @@ def health(db,profile,sid,row,events):
         bad=[e.get('detail','') for e in events[:8] if e.get('bad')]
         if len(bad)>=4 and len(set(bad[:4]))==1:
             state,detail='looping','The same command has failed 4 times in a row.'
-    return dict(state=state,detail=detail,idle=idle,waiting=waiting)
+    out=dict(state=state,detail=detail,idle=idle,waiting=waiting)
+    cfg=_config()
+    out['auto']=cfg.get('autoRecover') is not False
+    rec=_read_json(SUPPORT/'recovery'/(sid+'.json'))
+    if rec.get('phase') and time.time()-float(rec.get('at') or 0)<6*3600:
+        out['recovery']=dict(phase=str(rec['phase']),detail=str(rec.get('detail',''))[:240],at=float(rec.get('at') or 0))
+    cap=_read_json(SUPPORT/'capture-status.json')
+    if 'screen' in cap: out['screen']=bool(cap['screen'])
+    return out
 def marker(tag):
     if not re.fullmatch('[a-f0-9]{32}',tag):return ''
     root=Path('/private/tmp')/('hermes-view-'+tag)
@@ -369,6 +478,8 @@ def main(req):
     dbfile=profile/'state.db'
     resp=dict(version='',files=[],events=[])
     manual=bool(req.get('folder'))
+    if req.get('recover') or req.get('capture'):
+        control(req)
     events=[]; thread_preview=None
     if manual:paths=[]
     if manual:
@@ -398,6 +509,9 @@ def main(req):
             except Exception: pass
         root=Path(item['root']) if item['root'] else None
     entries,mapping,changes=collect(root,paths,mini,item['start'],manual)
+    if not manual and not item.get('ended'):
+        try: maybe_capture(profile,sid,row,root,capture_entries(sid,entries,mapping))
+        except Exception: pass
     synthetic_html=None
     if thread_preview and not any(x['kind'] in ('Web','Image','Video','Canvas') and x['time']>=thread_preview[0] for x in entries):
         ts,html_body=thread_preview

@@ -153,6 +153,23 @@ class Mirror:
         if self.last and now-self.last<7:return self.rows,'online'
         return [],'retrying'
 
+RECOVER = APP/'Contents/Resources/recover.py'
+def spawn_recover(*args):
+    if RECOVER.is_file():
+        subprocess.Popen(['/usr/bin/python3','-I','-B','-u',str(RECOVER),*args],stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+def watchdog(state):
+    # Manual requests are picked up at once; every live session is checked once a minute.
+    for req in (BASE/'recovery').glob('*.request') if (BASE/'recovery').is_dir() else []:
+        data=read(req,{})
+        try:req.unlink()
+        except OSError:continue
+        if ID.fullmatch(str(data.get('sid',''))) and PROFILE_SLUG.fullmatch(str(data.get('profile',''))):
+            spawn_recover('--sid',data['sid'],'--profile',data['profile'],'--manual')
+    if time.monotonic()-state.get('swept',0)>60:
+        state['swept']=time.monotonic()
+        spawn_recover('--auto')
+
 def save(data):
     temp=STATE.with_suffix('.new')
     temp.write_text(json.dumps(data,separators=(',',':')))
@@ -169,11 +186,13 @@ def choose(rows,prior,keys):
 def main():
     os.umask(0o077)
     BASE.mkdir(exist_ok=True,parents=True,mode=0o700)
-    sc=Scanner();mirror=Mirror();prev=None;previousKeys=set();missing=None;lastSave=0;lastContents=None
+    sc=Scanner();mirror=Mirror();guard={'swept':time.monotonic()-30};prev=None;previousKeys=set();missing=None;lastSave=0;lastContents=None
     signal.signal(signal.SIGTERM,lambda *_:sys.exit(0))
     try:
         while True:
             paused=(BASE/'paused').exists()
+            try:watchdog(guard)
+            except OSError:pass
             local=[] if paused else sc.tick()
             remote,network=mirror.tick(not paused and bool(remote_host()) and not (BASE/'local-only').exists())
             rows=local+remote

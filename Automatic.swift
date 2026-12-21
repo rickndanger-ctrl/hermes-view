@@ -31,6 +31,9 @@ struct HVConfig:Codable {
     var remoteHost:String = ""
     var ueSnapEnabled:Bool = true
     var ueSnapCooldownMinutes:Int = 45
+    var autoRecover:Bool?
+    var captureEnabled:Bool?
+    var recoverAgent:String?
 }
 enum ObserverFiles {
     static let dir=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Hermes View")
