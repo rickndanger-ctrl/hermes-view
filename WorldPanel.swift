@@ -55,7 +55,7 @@ struct WorldPanel:View {
                 Button{camera=name;reset+=1}label:{if name==camera {Label(name,systemImage:"checkmark")}else{Text(name)}}
             }
         } label:{Label(camera,systemImage:"viewfinder").font(.system(size:11,weight:.medium))}
-            .menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize().help("Choose camera")
+            .menuStyle(.borderlessButton).menuIndicator(.visible).tint(Color.label).fixedSize().help("Choose camera")
     }
     @ViewBuilder private var controls:some View {
         HStack(spacing:5) {

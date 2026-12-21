@@ -35,12 +35,19 @@ struct Change:Decodable,Equatable {
     let time:Double
 }
 struct Milestone:Decodable,Equatable {let label,text:String}
+struct Health:Decodable,Equatable {
+    let state,detail,waiting:String
+    let idle:Int
+    var ok:Bool {state=="ok"}
+    var title:String {["server_down":"Model server down","crashed":"Hermes stopped","stalled":"Session stalled","looping":"Stuck in a loop"][state] ?? "Needs attention"}
+}
 struct Reply:Decodable {
     var world:WorldFrame?
     var worldState:String?
     var edit:SourceEdit?
     var changes:[Change]?
     var milestones:[Milestone]?
+    var health:Health?
     var engine,scene:String?
     var ready:Bool?
     let version:String
@@ -122,6 +129,7 @@ import ImageIO
     @Published var recent=[LogEntry]()
     @Published var changes=[Change]()
     @Published var milestones=[Milestone]()
+    @Published var health:Health?
     @Published var engine=""
     @Published var scene=""
     @Published var ready=false
@@ -227,7 +235,7 @@ import ImageIO
     func reset(){
         resetWorld()
         if watching {clearSnapshots()}
-        changes=[];milestones=[];engine="";scene="";ready=false;testNote="";overview=false
+        changes=[];milestones=[];health=nil;engine="";scene="";ready=false;testNote="";overview=false
         finished=false;disconnected=false;attachedByWatcher=false;recent=[];lastSync=nil;focusMode=false
         rev+=1; toy=false;watching=false;busy=false;current=nil;screen=nil;files=[];live=nil;warning="";choices=[];threadID="";folder="";marker="";activity="";following=true;requested="";versions=[];thumbs=[:];wanted=[];tried=[]
         terminal.detach()
@@ -399,6 +407,7 @@ import ImageIO
             receiveWorld(r)
             if changes != (r.changes ?? []) {changes=r.changes ?? []}
             if milestones != (r.milestones ?? []) {milestones=r.milestones ?? []}
+            if health != r.health {health=r.health}
             if engine != (r.engine ?? "") {engine=r.engine ?? ""}
             if scene != (r.scene ?? "") {scene=r.scene ?? ""}
             if ready != (r.ready ?? false) {ready=r.ready ?? false}

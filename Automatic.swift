@@ -81,7 +81,7 @@ enum ObserverFiles {
         return profileLabel(flavor)
     }
     var machine:String {
-        return mini ? "\(localMachineName) → \(ObserverFiles.remoteHostLabel)" : localMachineName
+        return mini ? ObserverFiles.remoteHostLabel : localMachineName
     }
     var stateText:String {
         if !watching {return !automatic ? "Paused":(helperReady ? "Standby":"Manual")}
@@ -89,6 +89,7 @@ enum ObserverFiles {
         if disconnected {return "Retrying"}
         if !following {return "Review"}
         if current==nil {return "Connecting"}
+        if let h=health,!h.ok {return "Stalled"}
         return "Live"
     }
     var summary:String {

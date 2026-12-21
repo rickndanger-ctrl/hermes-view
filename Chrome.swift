@@ -41,6 +41,15 @@ struct Bezel:View {
                     if !m.testing {Tool("xmark","Dismiss test status"){m.testNote=""}}
                 }.foregroundStyle(Color.sub).padding(.vertical,4).padding(.horizontal,13).background(Color.bar)
             }
+            if let h=m.health,!h.ok,m.watching,!m.finished {
+                HStack(spacing:8){
+                    Image(systemName:"stethoscope").font(.system(size:11,weight:.semibold))
+                    Text(h.title).font(.system(size:11,weight:.semibold))
+                    Text(h.detail).font(.system(size:11)).foregroundStyle(Color.label.opacity(0.85)).lineLimit(1)
+                    Spacer(minLength:0)
+                }.foregroundStyle(Color.coral).padding(.vertical,6).padding(.horizontal,13).background(Color.coral.opacity(0.12))
+                    .help("Hermes View checks the session, the Hermes process and the local model server. It never sends anything to the model.")
+            }
             if !m.warning.isEmpty {
                 HStack(spacing:8){
                     Image(systemName:"exclamationmark.triangle.fill").font(.system(size:10))
@@ -341,7 +350,7 @@ struct Foot:View {
     @EnvironmentObject var m:Studio
     var body:some View{
         let live=m.stateText=="Live"
-        let color:Color=live ? .green:(m.disconnected || !m.following ? .amber:.quiet)
+        let color:Color=live ? .green:(m.stateText=="Stalled" ? .coral:(m.disconnected || !m.following ? .amber:.quiet))
         HStack(spacing:7){
             HStack(spacing:4){
                 LiveDot(color:color,pulsing:live)

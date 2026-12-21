@@ -1,5 +1,5 @@
 """Small read-only Hermes adapter. Runs over stdin on either Mac, no installation."""
-import hashlib, os, sys, json, contextlib, sqlite3, base64, re, time, subprocess, signal, stat
+import hashlib, os, sys, json, contextlib, sqlite3, base64, re, time, subprocess, signal, stat, socket
 from pathlib import Path
 from urllib.parse import quote
 
@@ -232,6 +232,57 @@ def active_ids(profile):
             if row.get('session_id'): result.append(row['session_id'])
         except (OSError,TypeError,KeyError,ValueError): continue
     return list(dict.fromkeys(result))
+# Read-only health check for the watched session. It never talks to the model or
+# to Hermes: it looks at the session database, the process table and, for a model
+# served on this machine, whether its port accepts a connection.
+STALL_MODEL=600      # seconds without a reply while the model owes one
+STALL_TOOL=1800      # seconds a single command may run before it is flagged
+_probe={}
+def _endpoint(profile):
+    try: text=(profile/'config.yaml').read_text(errors='replace')[:40000]
+    except OSError: return None
+    m=re.search(r'(?m)^\s+base_url:\s*["\']?https?://(?:127\.0\.0\.1|localhost)(?::(\d+))?',text)
+    return ('127.0.0.1',int(m.group(1) or 80)) if m else None
+def _listening(ep):
+    hit=_probe.get(ep)
+    if hit and time.monotonic()-hit[0]<8: return hit[1]
+    try:
+        with socket.create_connection(ep,timeout=0.4): ok=True
+    except OSError: ok=False
+    _probe[ep]=(time.monotonic(),ok)
+    return ok
+def health(db,profile,sid,row,events):
+    if row[4] is not None: return dict(state='ok',detail='',idle=0,waiting='')
+    now=time.time()
+    idle=max(0,int(now-max(float(row[8] or 0),float(row[9] or 0),float(row[3] or 0))))
+    last=db.execute("SELECT role,tool_calls FROM messages WHERE session_id=? AND active=1 ORDER BY id DESC LIMIT 1",(sid,)).fetchone()
+    waiting='model'
+    if last:
+        if last[0]=='assistant': waiting='tool' if last[1] else 'user'
+    alive=None
+    try:
+        data=json.loads((profile/'runtime/active_sessions.json').read_text())
+        for e in (data.get('entries',[]) if isinstance(data,dict) else data):
+            if sid in (e.get('session_id'),(e.get('metadata') or {}).get('live_session_id')):
+                try: os.kill(int(e['pid']),0); alive=True
+                except (OSError,TypeError,KeyError,ValueError): alive=False
+    except (OSError,ValueError,AttributeError): pass
+    ep=_endpoint(profile)
+    mins=lambda n:'%d min'%(n//60)
+    state,detail='ok',''
+    if ep and not _listening(ep):
+        state,detail='server_down','The model server on port %d is not answering.'%ep[1]
+    elif alive is False:
+        state,detail='crashed','Hermes stopped without closing this session.'
+    elif waiting=='model' and idle>STALL_MODEL:
+        state,detail='stalled','No reply from the model for '+mins(idle)+'.'
+    elif waiting=='tool' and idle>STALL_TOOL:
+        state,detail='stalled','One command has been running for '+mins(idle)+'.'
+    else:
+        bad=[e.get('detail','') for e in events[:8] if e.get('bad')]
+        if len(bad)>=4 and len(set(bad[:4]))==1:
+            state,detail='looping','The same command has failed 4 times in a row.'
+    return dict(state=state,detail=detail,idle=idle,waiting=waiting)
 def marker(tag):
     if not re.fullmatch('[a-f0-9]{32}',tag):return ''
     root=Path('/private/tmp')/('hermes-view-'+tag)
@@ -343,6 +394,8 @@ def main(req):
                 item,events,paths,thread_preview=inspect(db,row,mini,True)
                 _cache.update(signature=signature,at=time.monotonic(),result=(dict(item),events,paths,thread_preview))
             item=dict(item)
+            try: resp['health']=health(db,profile,sid,row,events)
+            except Exception: pass
         root=Path(item['root']) if item['root'] else None
     entries,mapping,changes=collect(root,paths,mini,item['start'],manual)
     synthetic_html=None
