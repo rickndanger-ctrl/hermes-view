@@ -32,6 +32,22 @@ When a session has saved nothing to look at yet, Hermes View still shows you som
 
 Window and Terminal pictures need macOS Screen Recording permission for the helper. It never asks by itself: choose **Allow window capture…** in the **…** menu. Web snapshots work without it. Set `"captureEnabled": false` in `config.json` to turn capture off.
 
+## Phone access
+
+Click the QR button in the header and choose **Turn on for 12 hours**. Scan the code with your phone to open a private page with three tabs:
+
+- **View**: this Hermes View window, refreshed every few seconds.
+- **Terminal**: the Hermes terminal. Read it, type a prompt, answer an approval, or send Enter, arrows, Esc and Ctrl-C.
+- **Repairs**: the latest repair report and live repair status.
+
+How it is kept private:
+
+- The page listens on this Mac's Tailscale address only, or on its local network address when Tailscale is not installed (that link is unencrypted and works only on the same Wi-Fi).
+- The QR code carries a one-time key that expires after 12 hours. **Revoke phone access** ends it at once, and so does quitting Hermes View.
+- The terminal is not a new shell. It attaches only to Hermes sessions that Hermes View started, which now run inside `tmux` when it is installed and the built-in `screen` otherwise. Sessions you start by hand in a plain Terminal window can be watched in the View tab but not typed into.
+
+The page is a ~20 MB Python process, and the window is only pictured while a phone is connected.
+
 ## Stall detection and automatic repair
 
 The reader checks each watched session and flags it when Hermes has died, the local model server stops answering, the model has been silent for 10 minutes while its server sits idle, one command has run for over 30 minutes, or the same command has failed four times in a row.

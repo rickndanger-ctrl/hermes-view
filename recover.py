@@ -139,7 +139,19 @@ def restart(prof, profile, sid, cwd, resend, flags):
     if resend: entry += ' --query-file '+q(REC/(sid+'.prompt.txt'))
     entry += ''.join(' '+f for f in flags)
     script = REC/f'Resume {sid[:24]}.command'
-    script.write_text(f'#!/bin/zsh -f\nexport PATH="{PATHS}"\ncd {q(folder)} || exit 1\nexec {entry}\n')
+    name = 'hv-r'+re.sub(r'[^A-Za-z0-9]', '', sid)[-6:]
+    conf = HERE/'tmux.conf'
+    script.write_text(f'''#!/bin/zsh -f
+export PATH="{PATHS}"
+cd {q(folder)} || exit 1
+# Inside tmux (or the built-in screen) so phone access can attach to the same terminal.
+if command -v tmux >/dev/null 2>&1; then
+  tmux -L hermesview kill-session -t {name} 2>/dev/null
+  exec tmux -L hermesview -f {q(conf)} new-session -s {name} {q(entry)}
+else
+  exec /usr/bin/screen -S {name} -T xterm-256color /bin/zsh -f -c {q(entry)}
+fi
+''')
     os.chmod(script, 0o700)
     subprocess.run(['/usr/bin/open', '-a', 'Terminal', str(script)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
 

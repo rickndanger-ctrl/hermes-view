@@ -141,6 +141,7 @@ import ImageIO
     @Published var health:Health?
     @Published var autoRecover=ObserverFiles.loadConfig().autoRecover ?? true
     @Published var repairAsked=Date.distantPast
+    @Published var phoneSheet=false
     @Published var engine=""
     @Published var scene=""
     @Published var ready=false
@@ -223,6 +224,7 @@ import ImageIO
         let args=CommandLine.arguments
         if args.contains("--projects") {showProjects=true}
         if args.contains("--remote") && !ObserverFiles.remoteHost.isEmpty {mini=true;flavor="hermes"}
+        if args.contains("--phone") {phoneSheet=true;PhoneAccess.shared.start()}
         if let i=args.firstIndex(of:"--watch"),i+1<args.count {attach(id:args[i+1])}
         else if let i=args.firstIndex(of:"--folder"),i+1<args.count {attach(path:args[i+1])}
         else if args.contains("--start"){launchTerminal()}
@@ -269,7 +271,19 @@ import ImageIO
         """
         var entry = (flavor == "hermes" || flavor.isEmpty) ? "hermes" : "hermes --profile '\(flavor)'"
         if let dir,!dir.isEmpty {entry += " --in "+shellQuote(dir)+(resume ? " --resume latest":"")}
-        let runBody = cmd + "\n\(entry)\n"
+        // Run inside tmux (or the built-in screen) so phone access can attach to the same terminal.
+        let name="hv-"+String(t.prefix(7))
+        let wrapped="""
+        HV_CMD=\(shellQuote(entry))
+        HV_CONF="$HOME/Applications/Hermes View.app/Contents/Resources/tmux.conf"
+        if command -v tmux >/dev/null 2>&1; then
+          hv_conf=(); [ -f "$HV_CONF" ] && hv_conf=(-f "$HV_CONF")
+          tmux -L hermesview "${hv_conf[@]}" new-session -A -s \(name) -e TMPDIR="$TMPDIR" -e PATH="$PATH" "$HV_CMD"
+        else
+          /usr/bin/screen -S \(name) -T xterm-256color /bin/zsh -f -c "$HV_CMD"
+        fi
+        """
+        let runBody = cmd + "\n\(wrapped)\n"
         let host = ObserverFiles.remoteHost
         if mini && host.isEmpty { warning="Configure a remote SSH host first."; return }
         let shell="#!/bin/zsh -f\n"+(mini ? "exec /usr/bin/ssh -tt -o BatchMode=yes -o StrictHostKeyChecking=yes \(host) '"+runBody.replacingOccurrences(of:"'",with:"'\\''")+"'":runBody)+"\n"

@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 DEST="${1:-../Hermes View.app}"
 mkdir -p "$DEST/Contents/MacOS" "$DEST/Contents/Resources"
 cp Info.plist "$DEST/Contents/"
-cp companion.py playtest.py ue_snap.py recover.py Vendor/* "$DEST/Contents/Resources/"
+cp companion.py playtest.py ue_snap.py recover.py remote.py tmux.conf Vendor/* "$DEST/Contents/Resources/"
 for module in bridge canvas; do
     if [[ "$module" == bridge ]]; then
         cat adapter.py world.py bridge.py > "$DEST/Contents/Resources/bridge.py"

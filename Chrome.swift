@@ -140,6 +140,8 @@ struct Header:View {
                 .help(m.automatic ? "Following Hermes automatically. Click to pause.":"Paused. Click to follow Hermes automatically.")
             Tool(m.focusMode ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right","Focus mode: preview only",m.focusMode){m.focusMode.toggle()}
             Tool(m.pinned ? "pin.fill":"pin","Keep above other windows",m.pinned){m.pinned.toggle();m.terminal.win?.level=m.pinned ? .floating:.normal}
+            Tool("qrcode","Phone access",PhoneAccess.shared.access != nil){m.phoneSheet=true}
+                .popover(isPresented:$m.phoneSheet,arrowEdge:.bottom){PhoneSheet()}
             Tool("sidebar.right","Session inspector",m.inspector){m.inspector.toggle()}
                 .popover(isPresented:$m.inspector,arrowEdge:.bottom){Inspector().environmentObject(m)}
             Menu{

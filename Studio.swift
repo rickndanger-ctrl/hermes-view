@@ -30,7 +30,7 @@ import AppKit
 @MainActor final class Life:NSObject,NSApplicationDelegate {
     weak var store:Studio?
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{true}
-    func applicationWillTerminate(_ notification:Notification){if let t=store?.temp {try? FileManager.default.removeItem(at:t)}}
+    func applicationWillTerminate(_ notification:Notification){PhoneAccess.shared.revoke();if let t=store?.temp {try? FileManager.default.removeItem(at:t)}}
 }
 struct WindowAccessor:NSViewRepresentable{
     var done:(NSWindow)->Void
